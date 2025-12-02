@@ -1,0 +1,56 @@
+on:
+  issues:
+    types: [opened]
+
+jobs:
+  mirror-issue:
+    runs-on: ubuntu-latest
+    # Only run if issue has the "mirror" label and is not already mirrored
+    if: >
+      contains(github.event.issue.labels.*.name, 'mirror') &&
+      !contains(github.event.issue.labels.*.name, 'mirrored')
+
+    steps:
+      - uses: actions/checkout@v4
+      - name: Determine target repositories
+        run: |
+          LABELS="${{ github.event.issue.labels[*] }}"
+          REPOS=""
+          if [[ "$LABELS" == *"intellij"* ]]; then
+            REPOS="${REPOS},github.com/redhat-developer/intellij-dependency-analytics"
+          fi
+          if [[ "$LABELS" == *"vscode"* ]]; then
+            REPOS="${REPOS},github.com/fabric8-analytics/fabric8-analytics-vscode-extension"
+          fi
+          if [[ "$LABELS" == *"java-client"* ]]; then
+            REPOS="${REPOS},github.com/guacsec/trustify-da-java-client"
+          fi
+          if [[ "$LABELS" == *"js-client"* ]]; then
+            REPOS="${REPOS},github.com/guacsec/trustify-da-javascript-client"
+          fi
+          if [[ "$LABELS" == *"api-spec"* ]]; then
+            REPOS="${REPOS},github.com/guacsec/trustify-da-api-spec"
+          fi
+          if [[ "$LABELS" == *"backend"* ]]; then
+            REPOS="${REPOS},github.com/guacsec/trustify-dependency-analytics"
+          fi
+          # Remove leading comma
+          REPOS=$(echo "$REPOS" | sed 's/^,*//')
+          echo "Repositories to mirror issue to: ${REPOS}"
+          echo "repos=$REPOS" >> $GITHUB_OUTPUT
+
+      - name: Create issue in each target repository
+        env:
+          GH_TOKEN: ${{ secrets.UPSTREAM_PAT }}
+        run: |
+          IFS=',' read -ra REPO_ARRAY <<< "${{ steps.determine-repos.outputs.repos }}"
+          for repo in "${REPO_ARRAY[@]}"; do
+            echo "Creating issue in repository: ${repo}"
+            gh issue create \
+              --title "RHDA: ${{ github.event.issue.title }}" \
+              --body "$(cat .github/workflows/mirror-issue-template.md)" \
+              --label "mirrored" \
+              --label "${{ github.event.issue.labels.*.name }}" \
+              --repo "${repo}"
+          done
+       
